@@ -258,7 +258,7 @@ const fr = {
   'telmios-categories-help': 'Activez le regroupement pour chaque catégorie souhaitée (enregistrement automatique). Vous pouvez aussi définir une image (640×480) et un titre audio (TTS ou MP3).',
   'telmios-categories-empty': 'Aucune catégorie trouvée sur la carte SD.',
   'telmios-category-grouped': 'Dossier',
-  'telmios-category-grouped-on': 'Dossier : Activé',
+  'telmios-category-grouped-on': 'Dossier',
   'telmios-category-grouped-off': 'À plat',
   'telmios-category-tts-placeholder': 'Texte lu par TTS (par défaut : {0})',
   'telmios-category-import-audio': 'Importer un fichier audio (MP3/WAV)',

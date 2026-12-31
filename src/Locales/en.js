@@ -258,7 +258,7 @@ const en = {
   'telmios-categories-help': 'Enable grouping for each category you want as a folder (saved automatically). You can also set a cover image (640×480) and spoken title (TTS or MP3).',
   'telmios-categories-empty': 'No categories found on the SD card.',
   'telmios-category-grouped': 'Folder',
-  'telmios-category-grouped-on': 'Folder: On',
+  'telmios-category-grouped-on': 'Folder',
   'telmios-category-grouped-off': 'Flat',
   'telmios-category-tts-placeholder': 'Spoken TTS text (default: {0})',
   'telmios-category-import-audio': 'Import an audio file (MP3/WAV)',

@@ -4,8 +4,6 @@ import { useElectronListener } from '../../../Components/Electron/Hooks/UseElect
 import ModalLayoutPadded from '../../../Components/Modal/ModalLayoutPadded.js'
 import ModalTitle from '../../../Components/Modal/ModalTitle.js'
 import ModalContent from '../../../Components/Modal/ModalContent.js'
-import ButtonsContainer from '../../../Components/Buttons/ButtonsContainer.js'
-import ButtonIconTextXMark from '../../../Components/Buttons/IconsTexts/ButtonIconTextXMark.js'
 import ButtonIconTextImage from '../../../Components/Buttons/IconsTexts/ButtonIconTextImage.js'
 import ButtonIconTextMicrophone from '../../../Components/Buttons/IconsTexts/ButtonIconTextMicrophone.js'
 import ButtonIconTextMusic from '../../../Components/Buttons/IconsTexts/ButtonIconTextMusic.js'
@@ -111,9 +109,12 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
           return next
         })
       }
-      if (type === 'save' && status === 'success' && !labelSaveTimerRef.current) {
-        dirtyGroupedRef.current.clear()
-        dirtyLabelRef.current.clear()
+      if (type === 'save' && status === 'success') {
+        if (!labelSaveTimerRef.current) {
+          dirtyGroupedRef.current.clear()
+          dirtyLabelRef.current.clear()
+        }
+        return
       }
       setStatusBanner({type, status, categoryName: categoryName || '', message: message || ''})
     },
@@ -252,14 +253,9 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
     let className = styles.statusRunning
     let text = ''
     if (type === 'save') {
-      if (status === 'success') {
-        className = styles.statusSuccess
-        text = getLocale('telmios-category-save-success')
-      } else {
-        className = styles.statusError
-        const detail = message ? getLocale(message) : ''
-        text = getLocale('telmios-category-save-error') + (detail ? ' : ' + detail : '')
-      }
+      className = styles.statusError
+      const detail = message ? getLocale(message) : ''
+      text = getLocale('telmios-category-save-error') + (detail ? ' : ' + detail : '')
     } else if (status === 'running') {
       className = styles.statusRunning
       text = getLocale(type === 'audio' ? 'telmios-category-audio-running' : 'telmios-category-image-running', categoryName)
@@ -362,11 +358,6 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
           </ul>
       }
     </ModalContent>
-    <ButtonsContainer>
-      <ButtonIconTextXMark text={getLocale('close')}
-                           rounded={true}
-                           onClick={handleClose}/>
-    </ButtonsContainer>
   </ModalLayoutPadded>
 }
 
