@@ -53,6 +53,7 @@ const
       return {
         name,
         dir,
+        label: typeof entry.label === 'string' ? entry.label : '',
         grouped: Boolean(entry.grouped),
         count: counts[name] || 0,
         hasImage,
@@ -73,9 +74,11 @@ const
         continue
       }
       const dir = typeof item.dir === 'string' && item.dir.trim() !== '' ? item.dir : categoryNameToDir(item.name)
+      const label = typeof item.label === 'string' ? item.label.trim() : ''
       nextConfig[item.name] = {
         grouped: Boolean(item.grouped),
-        dir
+        dir,
+        ...(label !== '' ? {label} : {})
       }
       if (item.grouped) {
         createPathDirectories(path.join(getTelmiOSCategoriesPath(drive), dir))

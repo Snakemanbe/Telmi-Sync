@@ -8,6 +8,7 @@ import ButtonsContainer from '../../../Components/Buttons/ButtonsContainer.js'
 import ButtonIconTextCheck from '../../../Components/Buttons/IconsTexts/ButtonIconTextCheck.js'
 import ButtonIconTextImage from '../../../Components/Buttons/IconsTexts/ButtonIconTextImage.js'
 import ButtonIconTextMicrophone from '../../../Components/Buttons/IconsTexts/ButtonIconTextMicrophone.js'
+import ButtonIconTextMusic from '../../../Components/Buttons/IconsTexts/ButtonIconTextMusic.js'
 import ButtonIconPlay from '../../../Components/Buttons/Icons/ButtonIconPlay.js'
 import ButtonIconStop from '../../../Components/Buttons/Icons/ButtonIconStop.js'
 
@@ -23,6 +24,7 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
     [statusBanner, setStatusBanner] = useState(null),
     [playingName, setPlayingName] = useState(null),
     dirtyGroupedRef = useRef(new Map()),
+    dirtyLabelRef = useRef(new Map()),
     audioRef = useRef(null)
 
   const stopAudio = useCallback(
@@ -52,8 +54,13 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
     'telmios-categories-data',
     (data) => {
       if (Array.isArray(data)) {
-        const dirty = dirtyGroupedRef.current
-        setCategories(data.map((c) => dirty.has(c.name) ? {...c, grouped: dirty.get(c.name)} : c))
+        const dirtyGrouped = dirtyGroupedRef.current
+        const dirtyLabel = dirtyLabelRef.current
+        setCategories(data.map((c) => ({
+          ...c,
+          grouped: dirtyGrouped.has(c.name) ? dirtyGrouped.get(c.name) : c.grouped,
+          label: dirtyLabel.has(c.name) ? dirtyLabel.get(c.name) : (c.label || '')
+        })))
       }
     },
     [setCategories]
@@ -88,9 +95,27 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
     [setCategories]
   )
 
+  const onChangeLabel = useCallback(
+    (name, value) => {
+      dirtyLabelRef.current.set(name, value)
+      setCategories((prev) => prev.map((c) => c.name === name ? {...c, label: value} : c))
+    },
+    [setCategories]
+  )
+
   const onSetImage = useCallback(
     (cat) => ipcRenderer.send('telmios-category-set-image', telmiOS, cat),
     [telmiOS]
+  )
+
+  const onSetAudio = useCallback(
+    (cat) => {
+      if (playingName === cat.name) {
+        stopAudio()
+      }
+      ipcRenderer.send('telmios-category-set-audio', telmiOS, cat)
+    },
+    [telmiOS, playingName, stopAudio]
   )
 
   const onGenerateAudio = useCallback(
@@ -143,6 +168,7 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
   const onSave = useCallback(
     () => {
       dirtyGroupedRef.current.clear()
+      dirtyLabelRef.current.clear()
       ipcRenderer.send('telmios-categories-save', telmiOS, categories)
       onClose()
     },
@@ -186,7 +212,7 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
                 const busyType = busyMap[cat.name] || null
                 const isBusy = busyType !== null
                 const isPlaying = playingName === cat.name
-                return <li key={cat.name} className={styles.row}>
+                return <li key={cat.name} className={[styles.row, cat.grouped ? styles.rowGrouped : ''].join(' ')}>
                   {
                     cat.hasImage && cat.image ?
                       <img className={styles.thumb} src={cat.image} alt=""/> :
@@ -197,12 +223,21 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
                     <span className={styles.meta}>
                       {cat.count} {getLocale('stories').toLowerCase()} · {cat.hasAudio ? 'MP3 ✓' : getLocale('telmios-category-no-audio')}
                     </span>
+                    <input type="text"
+                           className={styles.labelInput}
+                           value={cat.label || ''}
+                           placeholder={getLocale('telmios-category-tts-placeholder', cat.name)}
+                           onChange={(e) => onChangeLabel(cat.name, e.target.value)}/>
                   </div>
-                  <label className={styles.toggleLabel}>
+                  <label className={[styles.toggleLabel, cat.grouped ? styles.toggleLabelOn : ''].join(' ')}>
                     <input type="checkbox"
+                           className={styles.switchInput}
                            checked={cat.grouped}
                            onChange={(e) => onToggleGrouped(cat.name, e.target.checked)}/>
-                    <span>{getLocale('telmios-category-grouped')}</span>
+                    <span className={styles.switchTrack}>
+                      <span className={styles.switchThumb}/>
+                    </span>
+                    <span>{cat.grouped ? getLocale('telmios-category-grouped-on') : getLocale('telmios-category-grouped-off')}</span>
                   </label>
                   <div className={styles.actions}>
                     {
@@ -223,6 +258,11 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
                                               rounded={true}
                                               disabled={isBusy}
                                               onClick={() => onGenerateAudio(cat)}/>
+                    <ButtonIconTextMusic text={busyType === 'audio' ? '...' : 'MP3'}
+                                         rounded={true}
+                                         disabled={isBusy}
+                                         title={getLocale('telmios-category-import-audio')}
+                                         onClick={() => onSetAudio(cat)}/>
                   </div>
                 </li>
               })
