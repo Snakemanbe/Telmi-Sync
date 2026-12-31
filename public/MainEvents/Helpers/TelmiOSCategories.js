@@ -87,7 +87,7 @@ const
 
     fs.writeFileSync(cfgPath, JSON.stringify(nextConfig, null, 2))
     return nextConfig
-  }
+  },
 
   deleteTelmiOSCategory = (drive, categoryName) => {
     const
