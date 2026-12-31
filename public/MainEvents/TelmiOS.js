@@ -4,7 +4,7 @@ import {parseTelmiOSAutorun} from './Helpers/InfFiles.js'
 import {readTelmiOSParameters, saveTelmiOSParameters} from './Helpers/TelmiOS.js'
 import {getLatestRelease, TELMI_OS_REPOSITORY} from './Helpers/Releases.js'
 import {isFlamVersion, isNewerVersion, versionObjectToString} from './Helpers/Version.js'
-import {readTelmiOSCategories, saveTelmiOSCategories, categoryNameToDir} from './Helpers/TelmiOSCategories.js'
+import {readTelmiOSCategories, saveTelmiOSCategories, deleteTelmiOSCategory, categoryNameToDir} from './Helpers/TelmiOSCategories.js'
 import {readStories} from './Helpers/Stories.js'
 import {getTelmiOSStoriesPath} from './Helpers/TelmiOSPath.js'
 import runProcess from './Processes/RunProcess.js'
@@ -107,6 +107,42 @@ function mainEventTelmiOS(mainWindow) {
       }
       saveTelmiOSCategories(telmiDevice.drive, categoriesList)
       sendTelmiOSCategories(telmiDevice)
+    }
+  )
+
+  ipcMain.on(
+    'telmios-category-delete',
+    async (event, telmiDevice, category) => {
+      if (!telmiDevice || !telmiDevice.drive || !category || !category.name) {
+        return
+      }
+      const list = readStories(getTelmiOSStoriesPath(telmiDevice.drive))
+      if (list.stories.some((s) => s.category === category.name)) {
+        mainWindow.webContents.send('telmios-category-action-status', {
+          type: 'delete',
+          status: 'error',
+          categoryName: category.name,
+          message: 'telmios-category-delete-error'
+        })
+        return
+      }
+      try {
+        deleteTelmiOSCategory(telmiDevice.drive, category.name)
+        sendTelmiOSCategories(telmiDevice)
+        mainWindow.webContents.send('telmios-category-action-status', {
+          type: 'delete',
+          status: 'success',
+          categoryName: category.name
+        })
+      } catch (e) {
+        const msg = (e && e.message) ? e.message : 'telmios-category-delete-error'
+        mainWindow.webContents.send('telmios-category-action-status', {
+          type: 'delete',
+          status: 'error',
+          categoryName: category.name,
+          message: msg
+        })
+      }
     }
   )
 

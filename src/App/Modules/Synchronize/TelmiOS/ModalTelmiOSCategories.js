@@ -11,6 +11,7 @@ import ButtonIconTextMicrophone from '../../../Components/Buttons/IconsTexts/But
 import ButtonIconTextMusic from '../../../Components/Buttons/IconsTexts/ButtonIconTextMusic.js'
 import ButtonIconPlay from '../../../Components/Buttons/Icons/ButtonIconPlay.js'
 import ButtonIconStop from '../../../Components/Buttons/Icons/ButtonIconStop.js'
+import ButtonIconTrash from '../../../Components/Buttons/Icons/ButtonIconTrash.js'
 
 import styles from './ModalTelmiOSCategories.module.scss'
 
@@ -165,6 +166,18 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
     [playingName, stopAudio]
   )
 
+  const onDeleteCategory = useCallback(
+    (cat) => {
+      if (playingName === cat.name) {
+        stopAudio()
+      }
+      dirtyGroupedRef.current.delete(cat.name)
+      dirtyLabelRef.current.delete(cat.name)
+      ipcRenderer.send('telmios-category-delete', telmiOS, cat)
+    },
+    [telmiOS, playingName, stopAudio]
+  )
+
   const onSave = useCallback(
     () => {
       dirtyGroupedRef.current.clear()
@@ -187,10 +200,16 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
       text = getLocale(type === 'audio' ? 'telmios-category-audio-running' : 'telmios-category-image-running', categoryName)
     } else if (status === 'success') {
       className = styles.statusSuccess
-      text = getLocale(type === 'audio' ? 'telmios-category-audio-success' : 'telmios-category-image-success', categoryName)
+      const key = type === 'delete' ?
+        'telmios-category-delete-success' :
+        (type === 'audio' ? 'telmios-category-audio-success' : 'telmios-category-image-success')
+      text = getLocale(key, categoryName)
     } else {
       className = styles.statusError
-      const title = getLocale(type === 'audio' ? 'telmios-category-audio-error' : 'telmios-category-image-error')
+      const key = type === 'delete' ?
+        'telmios-category-delete-error' :
+        (type === 'audio' ? 'telmios-category-audio-error' : 'telmios-category-image-error')
+      const title = getLocale(key)
       const detail = message ? getLocale(message) : ''
       text = title + ' (' + categoryName + ')' + (detail ? ' : ' + detail : '')
     }
@@ -221,7 +240,7 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
                   <div className={styles.info}>
                     <span className={styles.name}>{cat.name}</span>
                     <span className={styles.meta}>
-                      {cat.count} {getLocale('stories').toLowerCase()} · {cat.hasAudio ? 'MP3 ✓' : getLocale('telmios-category-no-audio')}
+                      {cat.count} {(cat.count === 1 ? getLocale('story') : getLocale('stories')).toLowerCase()} · {cat.hasAudio ? 'MP3 ✓' : getLocale('telmios-category-no-audio')}
                     </span>
                     <input type="text"
                            className={styles.labelInput}
@@ -263,6 +282,13 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
                                          disabled={isBusy}
                                          title={getLocale('telmios-category-import-audio')}
                                          onClick={() => onSetAudio(cat)}/>
+                    {
+                      cat.count === 0 &&
+                      <ButtonIconTrash className={styles.deleteButton}
+                                       title={getLocale('telmios-category-delete')}
+                                       disabled={isBusy}
+                                       onClick={() => onDeleteCategory(cat)}/>
+                    }
                   </div>
                 </li>
               })

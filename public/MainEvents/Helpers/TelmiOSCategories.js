@@ -1,7 +1,7 @@
 import * as path from 'path'
 import * as fs from 'fs'
 import { getTelmiOSCategoriesPath } from './TelmiOSPath.js'
-import { createPathDirectories } from './Files.js'
+import { createPathDirectories, rmDirectory } from './Files.js'
 import { stringNormalizeFileName } from './Strings.js'
 
 const
@@ -89,10 +89,34 @@ const
     return nextConfig
   }
 
+  deleteTelmiOSCategory = (drive, categoryName) => {
+    const
+      cfgPath = getCategoriesConfigPath(drive),
+      config = readRawCategoriesConfig(drive),
+      entry = config[categoryName] && typeof config[categoryName] === 'object' ? config[categoryName] : null,
+      dir = entry && typeof entry.dir === 'string' && entry.dir.trim() !== '' ? entry.dir : categoryNameToDir(categoryName)
+
+    if (Object.prototype.hasOwnProperty.call(config, categoryName)) {
+      delete config[categoryName]
+      fs.writeFileSync(cfgPath, JSON.stringify(config, null, 2))
+    }
+
+    const
+      isSafeSegment = Boolean(dir) && dir !== '.' && dir !== '..' && !dir.includes('/') && !dir.includes('\\') && !dir.includes('..'),
+      isStillReferenced = Object.values(config).some((c) => c && typeof c === 'object' && c.dir === dir)
+
+    if (isSafeSegment && !isStillReferenced) {
+      rmDirectory(path.join(getTelmiOSCategoriesPath(drive), dir))
+    }
+
+    return config
+  }
+
 export {
   getCategoriesConfigPath,
   categoryNameToDir,
   readRawCategoriesConfig,
   readTelmiOSCategories,
-  saveTelmiOSCategories
+  saveTelmiOSCategories,
+  deleteTelmiOSCategory
 }
