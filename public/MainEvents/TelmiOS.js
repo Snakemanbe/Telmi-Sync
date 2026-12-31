@@ -1,7 +1,12 @@
-import {ipcMain} from 'electron'
+import {dialog, ipcMain} from 'electron'
 import * as drivelist from 'drivelist'
 import {parseTelmiOSAutorun} from './Helpers/InfFiles.js'
 import {readTelmiOSParameters, saveTelmiOSParameters} from './Helpers/TelmiOS.js'
+import {getLatestRelease, TELMI_OS_REPOSITORY} from './Helpers/Releases.js'
+import {isFlamVersion, isNewerVersion, versionObjectToString} from './Helpers/Version.js'
+import {readTelmiOSCategories, saveTelmiOSCategories, categoryNameToDir} from './Helpers/TelmiOSCategories.js'
+import {readStories} from './Helpers/Stories.js'
+import {getTelmiOSStoriesPath} from './Helpers/TelmiOSPath.js'
 import runProcess from './Processes/RunProcess.js'
 import * as path from 'path'
 import * as fs from 'fs'
@@ -49,6 +54,114 @@ function mainEventTelmiOS(mainWindow) {
   )
 
   ipcMain.on('telmios-save-parameters', async (event, telmiDevice) => saveTelmiOSParameters(telmiDevice))
+
+  ipcMain.on(
+    'telmios-check-update',
+    async (event, telmiDevice) => {
+      if (!telmiDevice || !telmiDevice.drive) {
+        return
+      }
+      try {
+        const lts = await getLatestRelease(TELMI_OS_REPOSITORY)
+        if (lts === null) {
+          mainWindow.webContents.send('telmios-check-update-data', {hasUpdate: false})
+          return
+        }
+        const
+          currentObj = telmiDevice.telmiOS.version,
+          hasUpdate = isNewerVersion(currentObj, lts.tag_name),
+          isFlamMigration = !isFlamVersion(currentObj) && isFlamVersion(lts.tag_name)
+
+        mainWindow.webContents.send('telmios-check-update-data', {
+          hasUpdate,
+          isFlamMigration,
+          currentVersion: versionObjectToString(currentObj),
+          latestVersion: versionObjectToString(lts.tag_name)
+        })
+      } catch (e) {
+        mainWindow.webContents.send('telmios-check-update-data', {hasUpdate: false})
+      }
+    }
+  )
+
+  ipcMain.on(
+    'telmios-categories-get',
+    async (event, telmiDevice) => {
+      if (!telmiDevice || !telmiDevice.drive) {
+        mainWindow.webContents.send('telmios-categories-data', [])
+        return
+      }
+      const list = readStories(getTelmiOSStoriesPath(telmiDevice.drive))
+      const storyCategories = list.stories.map((s) => s.category).filter(Boolean)
+      mainWindow.webContents.send('telmios-categories-data', readTelmiOSCategories(telmiDevice.drive, storyCategories))
+    }
+  )
+
+  ipcMain.on(
+    'telmios-categories-save',
+    async (event, telmiDevice, categoriesList) => {
+      if (!telmiDevice || !telmiDevice.drive || !Array.isArray(categoriesList)) {
+        return
+      }
+      saveTelmiOSCategories(telmiDevice.drive, categoriesList)
+      const list = readStories(getTelmiOSStoriesPath(telmiDevice.drive))
+      const storyCategories = list.stories.map((s) => s.category).filter(Boolean)
+      mainWindow.webContents.send('telmios-categories-data', readTelmiOSCategories(telmiDevice.drive, storyCategories))
+    }
+  )
+
+  ipcMain.on(
+    'telmios-category-set-image',
+    async (event, telmiDevice, category) => {
+      if (!telmiDevice || !telmiDevice.drive || !category) {
+        return
+      }
+      const result = await dialog.showOpenDialog(mainWindow, {
+        properties: ['openFile'],
+        filters: [{name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp']}]
+      })
+      if (result.canceled || !result.filePaths.length) {
+        return
+      }
+      const dir = category.dir || categoryNameToDir(category.name)
+      runProcess(
+        mainWindow,
+        path.join('TelmiOS', 'CategorySetImage.js'),
+        [telmiDevice.drive, dir, result.filePaths[0]],
+        () => {},
+        () => {},
+        (error) => {
+          mainWindow.webContents.send('error-warning', {title: 'category-image-error', message: error})
+        },
+        () => {
+          ipcMain.emit('telmios-categories-get', event, telmiDevice)
+        }
+      )
+    }
+  )
+
+  ipcMain.on(
+    'telmios-category-generate-audio',
+    async (event, telmiDevice, category) => {
+      if (!telmiDevice || !telmiDevice.drive || !category) {
+        return
+      }
+      const dir = category.dir || categoryNameToDir(category.name)
+      runProcess(
+        mainWindow,
+        path.join('TelmiOS', 'CategoryGenerateAudio.js'),
+        [telmiDevice.drive, category.name, dir],
+        () => {},
+        () => {},
+        (error) => {
+          mainWindow.webContents.send('error-warning', {title: 'category-audio-error', message: error})
+        },
+        () => {
+          ipcMain.emit('telmios-categories-get', event, telmiDevice)
+        }
+      )
+    }
+  )
 
   ipcMain.on(
     'telmios-update',
