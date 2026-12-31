@@ -5,7 +5,7 @@ import ModalLayoutPadded from '../../../Components/Modal/ModalLayoutPadded.js'
 import ModalTitle from '../../../Components/Modal/ModalTitle.js'
 import ModalContent from '../../../Components/Modal/ModalContent.js'
 import ButtonsContainer from '../../../Components/Buttons/ButtonsContainer.js'
-import ButtonIconTextCheck from '../../../Components/Buttons/IconsTexts/ButtonIconTextCheck.js'
+import ButtonIconTextXMark from '../../../Components/Buttons/IconsTexts/ButtonIconTextXMark.js'
 import ButtonIconTextImage from '../../../Components/Buttons/IconsTexts/ButtonIconTextImage.js'
 import ButtonIconTextMicrophone from '../../../Components/Buttons/IconsTexts/ButtonIconTextMicrophone.js'
 import ButtonIconTextMusic from '../../../Components/Buttons/IconsTexts/ButtonIconTextMusic.js'
@@ -24,6 +24,8 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
     [busyMap, setBusyMap] = useState({}),
     [statusBanner, setStatusBanner] = useState(null),
     [playingName, setPlayingName] = useState(null),
+    categoriesRef = useRef([]),
+    labelSaveTimerRef = useRef(null),
     dirtyGroupedRef = useRef(new Map()),
     dirtyLabelRef = useRef(new Map()),
     audioRef = useRef(null)
@@ -40,6 +42,19 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
     []
   )
 
+  const persistCategories = useCallback(
+    (nextList, changedName) => {
+      if (labelSaveTimerRef.current) {
+        clearTimeout(labelSaveTimerRef.current)
+        labelSaveTimerRef.current = null
+      }
+      if (telmiOS && telmiOS.drive && Array.isArray(nextList)) {
+        ipcRenderer.send('telmios-categories-save', telmiOS, nextList, changedName || '')
+      }
+    },
+    [telmiOS]
+  )
+
   useEffect(
     () => {
       if (telmiOS && telmiOS.drive) {
@@ -49,7 +64,16 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
     [telmiOS]
   )
 
-  useEffect(() => () => stopAudio(), [stopAudio])
+  useEffect(
+    () => () => {
+      if (labelSaveTimerRef.current) {
+        clearTimeout(labelSaveTimerRef.current)
+        labelSaveTimerRef.current = null
+      }
+      stopAudio()
+    },
+    [stopAudio]
+  )
 
   useElectronListener(
     'telmios-categories-data',
@@ -57,11 +81,13 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
       if (Array.isArray(data)) {
         const dirtyGrouped = dirtyGroupedRef.current
         const dirtyLabel = dirtyLabelRef.current
-        setCategories(data.map((c) => ({
+        const merged = data.map((c) => ({
           ...c,
           grouped: dirtyGrouped.has(c.name) ? dirtyGrouped.get(c.name) : c.grouped,
           label: dirtyLabel.has(c.name) ? dirtyLabel.get(c.name) : (c.label || '')
-        })))
+        }))
+        categoriesRef.current = merged
+        setCategories(merged)
       }
     },
     [setCategories]
@@ -70,20 +96,26 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
   useElectronListener(
     'telmios-category-action-status',
     (payload) => {
-      if (!payload || !payload.categoryName || !payload.type || !payload.status) {
+      if (!payload || !payload.type || !payload.status) {
         return
       }
       const {categoryName, type, status, message} = payload
-      setBusyMap((prev) => {
-        const next = {...prev}
-        if (status === 'running') {
-          next[categoryName] = type
-        } else {
-          delete next[categoryName]
-        }
-        return next
-      })
-      setStatusBanner({type, status, categoryName, message: message || ''})
+      if (type !== 'save' && categoryName) {
+        setBusyMap((prev) => {
+          const next = {...prev}
+          if (status === 'running') {
+            next[categoryName] = type
+          } else {
+            delete next[categoryName]
+          }
+          return next
+        })
+      }
+      if (type === 'save' && status === 'success' && !labelSaveTimerRef.current) {
+        dirtyGroupedRef.current.clear()
+        dirtyLabelRef.current.clear()
+      }
+      setStatusBanner({type, status, categoryName: categoryName || '', message: message || ''})
     },
     [setBusyMap, setStatusBanner]
   )
@@ -91,17 +123,38 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
   const onToggleGrouped = useCallback(
     (name, checked) => {
       dirtyGroupedRef.current.set(name, checked)
-      setCategories((prev) => prev.map((c) => c.name === name ? {...c, grouped: checked} : c))
+      const next = categoriesRef.current.map((c) => c.name === name ? {...c, grouped: checked} : c)
+      categoriesRef.current = next
+      setCategories(next)
+      persistCategories(next, name)
     },
-    [setCategories]
+    [setCategories, persistCategories]
   )
 
   const onChangeLabel = useCallback(
     (name, value) => {
       dirtyLabelRef.current.set(name, value)
-      setCategories((prev) => prev.map((c) => c.name === name ? {...c, label: value} : c))
+      const next = categoriesRef.current.map((c) => c.name === name ? {...c, label: value} : c)
+      categoriesRef.current = next
+      setCategories(next)
+      if (labelSaveTimerRef.current) {
+        clearTimeout(labelSaveTimerRef.current)
+      }
+      labelSaveTimerRef.current = setTimeout(() => {
+        labelSaveTimerRef.current = null
+        persistCategories(categoriesRef.current, name)
+      }, 450)
     },
-    [setCategories]
+    [setCategories, persistCategories]
+  )
+
+  const onBlurLabel = useCallback(
+    (name) => {
+      if (labelSaveTimerRef.current) {
+        persistCategories(categoriesRef.current, name)
+      }
+    },
+    [persistCategories]
   )
 
   const onSetImage = useCallback(
@@ -124,11 +177,14 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
       if (playingName === cat.name) {
         stopAudio()
       }
+      if (labelSaveTimerRef.current) {
+        persistCategories(categoriesRef.current, cat.name)
+      }
       setBusyMap((prev) => ({...prev, [cat.name]: 'audio'}))
       setStatusBanner({type: 'audio', status: 'running', categoryName: cat.name, message: ''})
       ipcRenderer.send('telmios-category-generate-audio', telmiOS, cat)
     },
-    [telmiOS, playingName, stopAudio]
+    [telmiOS, playingName, stopAudio, persistCategories]
   )
 
   const onTogglePlayAudio = useCallback(
@@ -178,14 +234,14 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
     [telmiOS, playingName, stopAudio]
   )
 
-  const onSave = useCallback(
+  const handleClose = useCallback(
     () => {
-      dirtyGroupedRef.current.clear()
-      dirtyLabelRef.current.clear()
-      ipcRenderer.send('telmios-categories-save', telmiOS, categories)
+      if (labelSaveTimerRef.current) {
+        persistCategories(categoriesRef.current, '')
+      }
       onClose()
     },
-    [telmiOS, categories, onClose]
+    [persistCategories, onClose]
   )
 
   const renderStatusBanner = () => {
@@ -195,7 +251,16 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
     const {type, status, categoryName, message} = statusBanner
     let className = styles.statusRunning
     let text = ''
-    if (status === 'running') {
+    if (type === 'save') {
+      if (status === 'success') {
+        className = styles.statusSuccess
+        text = getLocale('telmios-category-save-success')
+      } else {
+        className = styles.statusError
+        const detail = message ? getLocale(message) : ''
+        text = getLocale('telmios-category-save-error') + (detail ? ' : ' + detail : '')
+      }
+    } else if (status === 'running') {
       className = styles.statusRunning
       text = getLocale(type === 'audio' ? 'telmios-category-audio-running' : 'telmios-category-image-running', categoryName)
     } else if (status === 'success') {
@@ -217,7 +282,7 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
   }
 
   return <ModalLayoutPadded isClosable={true}
-                            onClose={onClose}>
+                            onClose={handleClose}>
     <ModalTitle>{getLocale('telmios-categories')} :</ModalTitle>
     <ModalContent>
       <p className={styles.meta}>{getLocale('telmios-categories-help')}</p>
@@ -246,7 +311,8 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
                            className={styles.labelInput}
                            value={cat.label || ''}
                            placeholder={getLocale('telmios-category-tts-placeholder', cat.name)}
-                           onChange={(e) => onChangeLabel(cat.name, e.target.value)}/>
+                           onChange={(e) => onChangeLabel(cat.name, e.target.value)}
+                           onBlur={() => onBlurLabel(cat.name)}/>
                   </div>
                   <label className={[styles.toggleLabel, cat.grouped ? styles.toggleLabelOn : ''].join(' ')}>
                     <input type="checkbox"
@@ -297,9 +363,9 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
       }
     </ModalContent>
     <ButtonsContainer>
-      <ButtonIconTextCheck text={getLocale('save')}
+      <ButtonIconTextXMark text={getLocale('close')}
                            rounded={true}
-                           onClick={onSave}/>
+                           onClick={handleClose}/>
     </ButtonsContainer>
   </ModalLayoutPadded>
 }

@@ -101,12 +101,26 @@ function mainEventTelmiOS(mainWindow) {
 
   ipcMain.on(
     'telmios-categories-save',
-    async (event, telmiDevice, categoriesList) => {
+    async (event, telmiDevice, categoriesList, changedName) => {
       if (!telmiDevice || !telmiDevice.drive || !Array.isArray(categoriesList)) {
         return
       }
-      saveTelmiOSCategories(telmiDevice.drive, categoriesList)
-      sendTelmiOSCategories(telmiDevice)
+      try {
+        saveTelmiOSCategories(telmiDevice.drive, categoriesList)
+        mainWindow.webContents.send('telmios-category-action-status', {
+          type: 'save',
+          status: 'success',
+          categoryName: changedName || ''
+        })
+      } catch (e) {
+        const msg = (e && e.message) ? e.message : 'telmios-category-save-error'
+        mainWindow.webContents.send('telmios-category-action-status', {
+          type: 'save',
+          status: 'error',
+          categoryName: changedName || '',
+          message: msg
+        })
+      }
     }
   )
 
