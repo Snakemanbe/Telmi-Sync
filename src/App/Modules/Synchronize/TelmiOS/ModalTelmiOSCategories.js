@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocale } from '../../../Components/Locale/LocaleHooks.js'
 import { useElectronListener } from '../../../Components/Electron/Hooks/UseElectronEvent.js'
 import ModalLayoutPadded from '../../../Components/Modal/ModalLayoutPadded.js'
@@ -8,6 +8,8 @@ import ButtonsContainer from '../../../Components/Buttons/ButtonsContainer.js'
 import ButtonIconTextCheck from '../../../Components/Buttons/IconsTexts/ButtonIconTextCheck.js'
 import ButtonIconTextImage from '../../../Components/Buttons/IconsTexts/ButtonIconTextImage.js'
 import ButtonIconTextMicrophone from '../../../Components/Buttons/IconsTexts/ButtonIconTextMicrophone.js'
+import ButtonIconPlay from '../../../Components/Buttons/Icons/ButtonIconPlay.js'
+import ButtonIconStop from '../../../Components/Buttons/Icons/ButtonIconStop.js'
 
 import styles from './ModalTelmiOSCategories.module.scss'
 
@@ -16,7 +18,24 @@ const {ipcRenderer} = window.require('electron')
 function ModalTelmiOSCategories ({telmiOS, onClose}) {
   const
     {getLocale} = useLocale(),
-    [categories, setCategories] = useState([])
+    [categories, setCategories] = useState([]),
+    [busyMap, setBusyMap] = useState({}),
+    [statusBanner, setStatusBanner] = useState(null),
+    [playingName, setPlayingName] = useState(null),
+    dirtyGroupedRef = useRef(new Map()),
+    audioRef = useRef(null)
+
+  const stopAudio = useCallback(
+    () => {
+      if (audioRef.current) {
+        audioRef.current.pause()
+        audioRef.current.src = ''
+        audioRef.current = null
+      }
+      setPlayingName(null)
+    },
+    []
+  )
 
   useEffect(
     () => {
@@ -27,19 +46,44 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
     [telmiOS]
   )
 
+  useEffect(() => () => stopAudio(), [stopAudio])
+
   useElectronListener(
     'telmios-categories-data',
     (data) => {
       if (Array.isArray(data)) {
-        setCategories(data)
+        const dirty = dirtyGroupedRef.current
+        setCategories(data.map((c) => dirty.has(c.name) ? {...c, grouped: dirty.get(c.name)} : c))
       }
     },
     [setCategories]
   )
 
+  useElectronListener(
+    'telmios-category-action-status',
+    (payload) => {
+      if (!payload || !payload.categoryName || !payload.type || !payload.status) {
+        return
+      }
+      const {categoryName, type, status, message} = payload
+      setBusyMap((prev) => {
+        const next = {...prev}
+        if (status === 'running') {
+          next[categoryName] = type
+        } else {
+          delete next[categoryName]
+        }
+        return next
+      })
+      setStatusBanner({type, status, categoryName, message: message || ''})
+    },
+    [setBusyMap, setStatusBanner]
+  )
+
   const onToggleGrouped = useCallback(
-    (name) => {
-      setCategories((prev) => prev.map((c) => c.name === name ? {...c, grouped: !c.grouped} : c))
+    (name, checked) => {
+      dirtyGroupedRef.current.set(name, checked)
+      setCategories((prev) => prev.map((c) => c.name === name ? {...c, grouped: checked} : c))
     },
     [setCategories]
   )
@@ -50,55 +94,138 @@ function ModalTelmiOSCategories ({telmiOS, onClose}) {
   )
 
   const onGenerateAudio = useCallback(
-    (cat) => ipcRenderer.send('telmios-category-generate-audio', telmiOS, cat),
-    [telmiOS]
+    (cat) => {
+      if (playingName === cat.name) {
+        stopAudio()
+      }
+      setBusyMap((prev) => ({...prev, [cat.name]: 'audio'}))
+      setStatusBanner({type: 'audio', status: 'running', categoryName: cat.name, message: ''})
+      ipcRenderer.send('telmios-category-generate-audio', telmiOS, cat)
+    },
+    [telmiOS, playingName, stopAudio]
+  )
+
+  const onTogglePlayAudio = useCallback(
+    (cat) => {
+      if (playingName === cat.name) {
+        stopAudio()
+        return
+      }
+      stopAudio()
+      if (!cat.audio) {
+        return
+      }
+      const audio = new Audio(cat.audio)
+      audioRef.current = audio
+      setPlayingName(cat.name)
+      audio.onended = () => {
+        if (audioRef.current === audio) {
+          audioRef.current = null
+          setPlayingName(null)
+        }
+      }
+      audio.onerror = () => {
+        if (audioRef.current === audio) {
+          audioRef.current = null
+          setPlayingName(null)
+        }
+      }
+      audio.play().catch(() => {
+        if (audioRef.current === audio) {
+          audioRef.current = null
+          setPlayingName(null)
+        }
+      })
+    },
+    [playingName, stopAudio]
   )
 
   const onSave = useCallback(
     () => {
+      dirtyGroupedRef.current.clear()
       ipcRenderer.send('telmios-categories-save', telmiOS, categories)
       onClose()
     },
     [telmiOS, categories, onClose]
   )
 
+  const renderStatusBanner = () => {
+    if (!statusBanner) {
+      return null
+    }
+    const {type, status, categoryName, message} = statusBanner
+    let className = styles.statusRunning
+    let text = ''
+    if (status === 'running') {
+      className = styles.statusRunning
+      text = getLocale(type === 'audio' ? 'telmios-category-audio-running' : 'telmios-category-image-running', categoryName)
+    } else if (status === 'success') {
+      className = styles.statusSuccess
+      text = getLocale(type === 'audio' ? 'telmios-category-audio-success' : 'telmios-category-image-success', categoryName)
+    } else {
+      className = styles.statusError
+      const title = getLocale(type === 'audio' ? 'telmios-category-audio-error' : 'telmios-category-image-error')
+      const detail = message ? getLocale(message) : ''
+      text = title + ' (' + categoryName + ')' + (detail ? ' : ' + detail : '')
+    }
+    return <div className={[styles.statusBanner, className].join(' ')}>{text}</div>
+  }
+
   return <ModalLayoutPadded isClosable={true}
                             onClose={onClose}>
     <ModalTitle>{getLocale('telmios-categories')} :</ModalTitle>
     <ModalContent>
       <p className={styles.meta}>{getLocale('telmios-categories-help')}</p>
+      {renderStatusBanner()}
       {
         categories.length === 0 ?
           <p className={styles.empty}>{getLocale('telmios-categories-empty')}</p> :
           <ul className={styles.list}>
             {
-              categories.map((cat) => <li key={cat.name} className={styles.row}>
-                {
-                  cat.hasImage && cat.image ?
-                    <img className={styles.thumb} src={cat.image} alt=""/> :
-                    <div className={styles.thumbPlaceholder}>640×480</div>
-                }
-                <div className={styles.info}>
-                  <span className={styles.name}>{cat.name}</span>
-                  <span className={styles.meta}>
-                    {cat.count} {getLocale('stories').toLowerCase()} · {cat.hasAudio ? 'MP3 ✓' : getLocale('telmios-category-no-audio')}
-                  </span>
-                </div>
-                <label className={styles.toggleLabel}>
-                  <input type="checkbox"
-                         checked={cat.grouped}
-                         onChange={() => onToggleGrouped(cat.name)}/>
-                  <span>{getLocale('telmios-category-grouped')}</span>
-                </label>
-                <div className={styles.actions}>
-                  <ButtonIconTextImage text="PNG"
-                                       rounded={true}
-                                       onClick={() => onSetImage(cat)}/>
-                  <ButtonIconTextMicrophone text="TTS"
-                                            rounded={true}
-                                            onClick={() => onGenerateAudio(cat)}/>
-                </div>
-              </li>)
+              categories.map((cat) => {
+                const busyType = busyMap[cat.name] || null
+                const isBusy = busyType !== null
+                const isPlaying = playingName === cat.name
+                return <li key={cat.name} className={styles.row}>
+                  {
+                    cat.hasImage && cat.image ?
+                      <img className={styles.thumb} src={cat.image} alt=""/> :
+                      <div className={styles.thumbPlaceholder}>640×480</div>
+                  }
+                  <div className={styles.info}>
+                    <span className={styles.name}>{cat.name}</span>
+                    <span className={styles.meta}>
+                      {cat.count} {getLocale('stories').toLowerCase()} · {cat.hasAudio ? 'MP3 ✓' : getLocale('telmios-category-no-audio')}
+                    </span>
+                  </div>
+                  <label className={styles.toggleLabel}>
+                    <input type="checkbox"
+                           checked={cat.grouped}
+                           onChange={(e) => onToggleGrouped(cat.name, e.target.checked)}/>
+                    <span>{getLocale('telmios-category-grouped')}</span>
+                  </label>
+                  <div className={styles.actions}>
+                    {
+                      cat.hasAudio && cat.audio &&
+                      (isPlaying ?
+                        <ButtonIconStop className={styles.playButton}
+                                        title={getLocale('telmios-category-stop-audio')}
+                                        onClick={() => onTogglePlayAudio(cat)}/> :
+                        <ButtonIconPlay className={styles.playButton}
+                                        title={getLocale('telmios-category-play-audio')}
+                                        onClick={() => onTogglePlayAudio(cat)}/>)
+                    }
+                    <ButtonIconTextImage text={busyType === 'image' ? 'PNG...' : 'PNG'}
+                                         rounded={true}
+                                         disabled={isBusy}
+                                         onClick={() => onSetImage(cat)}/>
+                    <ButtonIconTextMicrophone text={busyType === 'audio' ? 'TTS...' : 'TTS'}
+                                              rounded={true}
+                                              disabled={isBusy}
+                                              onClick={() => onGenerateAudio(cat)}/>
+                  </div>
+                </li>
+              })
             }
           </ul>
       }

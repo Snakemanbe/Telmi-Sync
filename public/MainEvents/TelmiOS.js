@@ -84,17 +84,19 @@ function mainEventTelmiOS(mainWindow) {
     }
   )
 
+  const sendTelmiOSCategories = (telmiDevice) => {
+    if (!telmiDevice || !telmiDevice.drive) {
+      mainWindow.webContents.send('telmios-categories-data', [])
+      return
+    }
+    const list = readStories(getTelmiOSStoriesPath(telmiDevice.drive))
+    const storyCategories = list.stories.map((s) => s.category).filter(Boolean)
+    mainWindow.webContents.send('telmios-categories-data', readTelmiOSCategories(telmiDevice.drive, storyCategories))
+  }
+
   ipcMain.on(
     'telmios-categories-get',
-    async (event, telmiDevice) => {
-      if (!telmiDevice || !telmiDevice.drive) {
-        mainWindow.webContents.send('telmios-categories-data', [])
-        return
-      }
-      const list = readStories(getTelmiOSStoriesPath(telmiDevice.drive))
-      const storyCategories = list.stories.map((s) => s.category).filter(Boolean)
-      mainWindow.webContents.send('telmios-categories-data', readTelmiOSCategories(telmiDevice.drive, storyCategories))
-    }
+    async (event, telmiDevice) => sendTelmiOSCategories(telmiDevice)
   )
 
   ipcMain.on(
@@ -104,9 +106,7 @@ function mainEventTelmiOS(mainWindow) {
         return
       }
       saveTelmiOSCategories(telmiDevice.drive, categoriesList)
-      const list = readStories(getTelmiOSStoriesPath(telmiDevice.drive))
-      const storyCategories = list.stories.map((s) => s.category).filter(Boolean)
-      mainWindow.webContents.send('telmios-categories-data', readTelmiOSCategories(telmiDevice.drive, storyCategories))
+      sendTelmiOSCategories(telmiDevice)
     }
   )
 
@@ -123,18 +123,54 @@ function mainEventTelmiOS(mainWindow) {
       if (result.canceled || !result.filePaths.length) {
         return
       }
-      const dir = category.dir || categoryNameToDir(category.name)
+      const
+        dir = category.dir || categoryNameToDir(category.name),
+        errorKey = 'telmios-category-image-error'
+      let succeeded = false
+      let errored = false
+
+      mainWindow.webContents.send('telmios-category-action-status', {
+        type: 'image',
+        status: 'running',
+        categoryName: category.name
+      })
+
       runProcess(
         mainWindow,
         path.join('TelmiOS', 'CategorySetImage.js'),
         [telmiDevice.drive, dir, result.filePaths[0]],
-        () => {},
+        () => {
+          succeeded = true
+          sendTelmiOSCategories(telmiDevice)
+          mainWindow.webContents.send('telmios-category-action-status', {
+            type: 'image',
+            status: 'success',
+            categoryName: category.name
+          })
+        },
         () => {},
         (error) => {
-          mainWindow.webContents.send('error-warning', {title: 'category-image-error', message: error})
+          errored = true
+          const msg = (error && String(error).trim()) || errorKey
+          mainWindow.webContents.send('telmios-category-action-status', {
+            type: 'image',
+            status: 'error',
+            categoryName: category.name,
+            message: msg
+          })
+          mainWindow.webContents.send('error-warning', {title: errorKey, message: msg})
         },
         () => {
-          ipcMain.emit('telmios-categories-get', event, telmiDevice)
+          if (!succeeded && !errored) {
+            mainWindow.webContents.send('telmios-category-action-status', {
+              type: 'image',
+              status: 'error',
+              categoryName: category.name,
+              message: 'telmios-category-process-stopped'
+            })
+            mainWindow.webContents.send('error-warning', {title: errorKey, message: 'telmios-category-process-stopped'})
+          }
+          sendTelmiOSCategories(telmiDevice)
         }
       )
     }
@@ -146,18 +182,54 @@ function mainEventTelmiOS(mainWindow) {
       if (!telmiDevice || !telmiDevice.drive || !category) {
         return
       }
-      const dir = category.dir || categoryNameToDir(category.name)
+      const
+        dir = category.dir || categoryNameToDir(category.name),
+        errorKey = 'telmios-category-audio-error'
+      let succeeded = false
+      let errored = false
+
+      mainWindow.webContents.send('telmios-category-action-status', {
+        type: 'audio',
+        status: 'running',
+        categoryName: category.name
+      })
+
       runProcess(
         mainWindow,
         path.join('TelmiOS', 'CategoryGenerateAudio.js'),
         [telmiDevice.drive, category.name, dir],
-        () => {},
+        () => {
+          succeeded = true
+          sendTelmiOSCategories(telmiDevice)
+          mainWindow.webContents.send('telmios-category-action-status', {
+            type: 'audio',
+            status: 'success',
+            categoryName: category.name
+          })
+        },
         () => {},
         (error) => {
-          mainWindow.webContents.send('error-warning', {title: 'category-audio-error', message: error})
+          errored = true
+          const msg = (error && String(error).trim()) || errorKey
+          mainWindow.webContents.send('telmios-category-action-status', {
+            type: 'audio',
+            status: 'error',
+            categoryName: category.name,
+            message: msg
+          })
+          mainWindow.webContents.send('error-warning', {title: errorKey, message: msg})
         },
         () => {
-          ipcMain.emit('telmios-categories-get', event, telmiDevice)
+          if (!succeeded && !errored) {
+            mainWindow.webContents.send('telmios-category-action-status', {
+              type: 'audio',
+              status: 'error',
+              categoryName: category.name,
+              message: 'telmios-category-process-stopped'
+            })
+            mainWindow.webContents.send('error-warning', {title: errorKey, message: 'telmios-category-process-stopped'})
+          }
+          sendTelmiOSCategories(telmiDevice)
         }
       )
     }

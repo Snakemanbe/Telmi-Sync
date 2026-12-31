@@ -57,7 +57,8 @@ const
         count: counts[name] || 0,
         hasImage,
         image: hasImage ? 'file://' + imgPath.replaceAll('\\', '/') + '?t=' + fs.statSync(imgPath).mtimeMs : null,
-        hasAudio
+        hasAudio,
+        audio: hasAudio ? 'file://' + audioPath.replaceAll('\\', '/') + '?t=' + fs.statSync(audioPath).mtimeMs : null
       }
     })
   },

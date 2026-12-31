@@ -73,8 +73,40 @@
 .actions {
   display: flex;
   flex-direction: row;
+  align-items: center;
   gap: 6px;
   flex: 0 0 auto;
+}
+
+.playButton {
+  font-size: 14px;
+  padding: 6px 8px;
+}
+
+.statusBanner {
+  margin: 8px 0 12px 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.statusRunning {
+  background-color: rgba($blue2, 0.18);
+  border: 1px solid $blue2;
+  color: $white;
+}
+
+.statusSuccess {
+  background-color: rgba($green2, 0.18);
+  border: 1px solid $green2;
+  color: $white;
+}
+
+.statusError {
+  background-color: rgba($red, 0.2);
+  border: 1px solid $red;
+  color: $white;
 }
 
 .empty {
